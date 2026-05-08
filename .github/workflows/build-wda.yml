@@ -1,0 +1,68 @@
+name: Build WebDriverAgent (PoC)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+
+    steps:
+      - name: Show macOS / Xcode version
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Clone appium/WebDriverAgent (latest master)
+        run: |
+          git clone --depth 1 https://github.com/appium/WebDriverAgent.git wda
+          cd wda
+          echo "WDA HEAD:"
+          git log -1 --oneline
+
+      - name: Resolve Swift Package dependencies
+        working-directory: wda
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner
+
+      - name: Build WebDriverAgent (unsigned)
+        working-directory: wda
+        run: |
+          xcodebuild build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: List build products
+        working-directory: wda
+        run: |
+          echo "==== Debug-iphoneos contents ===="
+          ls -la build/Build/Products/Debug-iphoneos/ || true
+          echo "==== All .app bundles ===="
+          find build -name "*.app" -maxdepth 6 -print
+
+      - name: Package WDA .app
+        working-directory: wda
+        run: |
+          cd build/Build/Products/Debug-iphoneos
+          zip -r ../../../../WebDriverAgent-unsigned.zip *.app
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebDriverAgent-unsigned
+          path: wda/WebDriverAgent-unsigned.zip
+          retention-days: 7
+
+      - name: Done
+        run: |
+          echo "==== PoC SUCCESS ===="
+          echo "GitHub macOS runner can compile WebDriverAgent."
